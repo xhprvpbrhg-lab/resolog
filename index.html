@@ -2516,7 +2516,7 @@ function buildRelatedNotes(rec) {
     if (rec.clientType) fm.push('client_type: ' + rec.clientType);
     fm.push('tags:\n  - client', '---');
     const content = fm.join('\n') + '\n\n# ' + n + '\n\n## Related Logs\n\n' +
-      DV('LIST FROM "20_Tuning/Sessions"\nWHERE contains(artists, ' + ref(fn) + ')\nSORT date DESC');
+      DV('LIST FROM "20_Tuning/Sessions"\nWHERE contains(artists, ' + ref(fn) + ') OR client = ' + ref(fn) + '\nSORT date DESC');
     notes.push({ type: 'client', label: 'Client', name: n, path: 'Clients/' + fn + '.md', content });
   });
 
