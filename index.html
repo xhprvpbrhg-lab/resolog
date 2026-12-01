@@ -385,9 +385,8 @@
     .touch-badge.tb-caution { background: #FFF8E1; color: #E65100; }
     .touch-badge.tb-extreme { background: #FFEBEE; color: #B71C1C; }
     .touch-badge.tb-none    { background: #F0EDE8; color: var(--muted); }
-    .previous-reference { color: var(--muted); font-size: 11px; line-height: 1.6; margin: 5px 0; font-weight: normal; }
-    details.previous-reference { margin-left: 28px; }
-    .previous-reference summary { cursor: pointer; }
+    .previous-reference { color: var(--muted); font-size: 10px; line-height: 1.25; margin: 2px 0 0; font-weight: normal; overflow-wrap: anywhere; }
+
   </style>
 <link rel="stylesheet" href="workflow.css">
 </head>
@@ -529,8 +528,8 @@
       </table>
       <div class="eval-section-hd" style="margin-top:22px" data-i18n="evalFeedbackHd">アーティスト／顧客フィードバック</div>
       <div class="eval-fb-grid">
-        <div class="form-group"><label for="ef-positive" data-i18n="evalPosFbLabel">肯定的コメント</label><textarea id="ef-positive" placeholder="良かった点…" data-i18n-ph="phPosFb"></textarea></div>
-        <div class="form-group"><label for="ef-negative" data-i18n="evalNegFbLabel">否定的・要望コメント</label><textarea id="ef-negative" placeholder="改善要望…" data-i18n-ph="phNegFb"></textarea></div>
+        <div class="form-group"><label for="ef-positive" data-i18n="evalPosFbLabel">肯定的コメント</label><textarea rows="3" enterkeyhint="enter" id="ef-positive" placeholder="良かった点…" data-i18n-ph="phPosFb"></textarea></div>
+        <div class="form-group"><label for="ef-negative" data-i18n="evalNegFbLabel">否定的・要望コメント</label><textarea rows="3" enterkeyhint="enter" id="ef-negative" placeholder="改善要望…" data-i18n-ph="phNegFb"></textarea></div>
       </div>
       <div class="form-group">
         <label data-i18n="evalOverallHd">総合評価</label>
@@ -2870,7 +2869,7 @@ function exportMD(rec) {
     });
     const ov = ev.overall ? '　' + overallLabel(ev.overall) : '';
     if (ev.positive || ev.negative)
-      md += '\n> ' + [ev.positive, ev.negative].filter(Boolean).join('　') + (ov || '') + '\n';
+      md += '\n> ' + ([ev.positive, ev.negative].filter(Boolean).join('\n') + (ov || '')).replace(/\r\n?/g, '\n').replace(/\n/g, '  \n> ') + '\n';
   }
 
   if (rec.workflow) md += '\n## ' + wfText('点検と作業の記録', 'Inspection and work') + '\n' + wfRecordText(rec) + '\n';
@@ -3025,7 +3024,7 @@ function refreshPreviousReferences() {
         const v = valueText(st);
         if (v !== null) values.push(v);
       }
-      append(document.getElementById('iw-' + scene.id + '-' + item.id), values, true);
+      append(document.getElementById('iw-' + scene.id + '-' + item.id), values);
     }));
   });
   EVAL_SLIDERS.forEach(({key}) => {
