@@ -2979,63 +2979,59 @@ function referenceValue(pair) {
   if (present(pair.before)) return { value: pair.before, phase: 'Before' };
   return null;
 }
-function previousSession(serial) {
+function previousSessions(serial) {
   const date = document.getElementById('f-date').value;
   const maker = document.getElementById('f-maker').value.trim();
   return records.filter(r => serial && r.serial === serial && r.id !== editingId &&
     r.date && (!date || r.date <= date) && r.type === currentPianoType &&
     (!maker || !r.maker || r.maker === maker))
     .sort((a,b) => b.date.localeCompare(a.date) ||
-      String(b.savedAt || '').localeCompare(String(a.savedAt || '')))[0] || null;
+      String(b.savedAt || '').localeCompare(String(a.savedAt || '')));
+}
+function previousSession(serial) {
+  return previousSessions(serial)[0] || null;
 }
 function refreshPreviousReferences() {
   document.querySelectorAll('.previous-reference').forEach(el => el.remove());
-  const rec = previousSession(document.getElementById('f-serial').value.trim());
-  if (!rec) return;
-  const prefix = (lang === 'en' ? 'Previous ' : '前回 ') + fmtDate(rec.date);
-  const valueText = pair => {
-    const result = referenceValue(pair);
-    return result ? result.value + ' (' + result.phase + ')' : null;
+  const history = previousSessions(document.getElementById('f-serial').value.trim());
+  if (!history.length) return;
+  const latest = (read, unit = '') => {
+    for (const rec of history) {
+      const result = referenceValue(read(rec));
+      if (result) return result.value + unit + ' (' + fmtDate(rec.date) + ', ' + result.phase + ')';
+    }
+    return null;
   };
-  const append = (parent, values, folded = false) => {
+  const append = (parent, values) => {
     if (!parent || !values.length) return;
-    const el = document.createElement(folded ? 'details' : 'div');
+    const el = document.createElement('div');
     el.className = 'previous-reference';
-    if (folded) {
-      const summary = document.createElement('summary');
-      summary.textContent = prefix;
-      el.appendChild(summary);
-      const body = document.createElement('div');
-      body.textContent = values.join(' · ');
-      el.appendChild(body);
-    } else el.textContent = prefix + ': ' + values.join(' · ');
+    el.textContent = (lang === 'en' ? 'Prev: ' : '前回: ') + values.join(' · ');
     parent.appendChild(el);
   };
   getScenes().forEach(scene => {
     (scene.groups || []).forEach(group => group.items.forEach(item => {
-      const st = rec.checklist?.[scene.id]?.[item.id];
-      if (!st || typeof st !== 'object') return;
+      const read = rec => rec.checklist?.[scene.id]?.[item.id];
       const values = [];
       if (item.hasMm) ['bass','mid','treble'].forEach(zone => {
-        const v = valueText(st.mm?.[zone]);
+        const v = latest(rec => read(rec)?.mm?.[zone]);
         if (v !== null) values.push(t('zone' + zone[0].toUpperCase() + zone.slice(1)) + ': ' + v);
       });
       if (item.hasMeasure) {
-        const v = valueText(st);
+        const v = latest(read);
         if (v !== null) values.push(v);
       }
       append(document.getElementById('iw-' + scene.id + '-' + item.id), values);
     }));
   });
   EVAL_SLIDERS.forEach(({key}) => {
-    const v = valueText(rec.evaluation?.[key]);
+    const v = latest(rec => rec.evaluation?.[key]);
     append(document.querySelector('[data-sl-key="' + key + '"]'), v === null ? [] : [v]);
   });
-  const td = rec.touchData || {};
   ['inspection','final'].forEach(phase => {
     ['DW','UW'].forEach(key => {
-      const v = valueText({ after: td['final' + key], before: td['inspection' + key] });
-      append(document.getElementById('tw-' + phase + '-' + key.toLowerCase())?.closest('.touch-row'), v === null ? [] : [v + ' g']);
+      const v = latest(rec => ({ after: rec.touchData?.['final' + key], before: rec.touchData?.['inspection' + key] }), ' g');
+      append(document.getElementById('tw-' + phase + '-' + key.toLowerCase())?.closest('.touch-row'), v === null ? [] : [v]);
     });
   });
 }
