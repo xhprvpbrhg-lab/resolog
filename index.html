@@ -2516,7 +2516,7 @@ function buildRelatedNotes(rec) {
     if (rec.clientType) fm.push('client_type: ' + rec.clientType);
     fm.push('tags:\n  - client', '---');
     const content = fm.join('\n') + '\n\n# ' + n + '\n\n## Related Logs\n\n' +
-      DV('LIST FROM "20_Tuning/Sessions"\nWHERE contains(artists, ' + ref(fn) + ') OR client = ' + ref(fn) + '\nSORT date DESC');
+      DV('LIST FROM "20_Tuning/Sessions"\nWHERE contains(client, ' + ref(fn) + ') OR client = ' + ref(fn) + ' OR contains(artists, ' + ref(fn) + ')\nSORT date DESC');
     notes.push({ type: 'client', label: 'Client', name: n, path: 'Clients/' + fn + '.md', content });
   });
 
@@ -2785,10 +2785,8 @@ function exportMD(rec) {
   let md = '---\n';
   md += 'date: ' + rec.date + '\n';
   const mdArtists = getArtists(rec);
-  if (mdArtists.length === 1) {
-    md += 'client: ' + obsLink(mdArtists[0]) + '\nclient_type: ' + (rec.clientType || 'artist') + '\n';
-  } else if (mdArtists.length > 1) {
-    md += 'artists:\n' + mdArtists.map(a => '  - ' + obsLink(a)).join('\n') + '\nclient_type: ' + (rec.clientType || 'artist') + '\n';
+  if (mdArtists.length > 0) {
+    md += 'client:\n' + mdArtists.map(a => '  - ' + obsLink(a)).join('\n') + '\nclient_type: ' + (rec.clientType || 'artist') + '\n';
   }
   if (rec.location) md += 'venue: ' + obsLink(rec.location) + '\n';
   if (assetStr)     md += 'asset: ' + obsLink(assetStr) + '\n';
