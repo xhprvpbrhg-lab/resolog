@@ -31,7 +31,7 @@ function wfSources() {
   return [{id:'pitch',label:wfText('ピッチ・調律状態','Pitch / tuning condition')},
     ...getEvalSliders().map(i=>({id:'eval.'+i.key,label:i.label,key:i.key})),
     {id:'unaCorda',label:'Una corda'}, {id:'pedal',label:wfText('ペダル','Pedals')},
-    ...wfMeasures().map(i=>({id:'action.'+i.id,label:iLabel(i)})),...(wfMaintenanceMode()?wfMaintenanceEntries().map(e=>({id:e.id,label:iLabel(e.item)})):[])];
+    ...wfMeasures().map(i=>({id:'action.'+i.id,label:iLabel(i)})),...(wfMaintenanceMode()?[{id:'strings',label:wfText('弦・ピン','Strings / pins')},...wfMaintenanceEntries().map(e=>({id:e.id,label:iLabel(e.item)}))]:[])];
 }
 function wfMeasures() { return getScenes().find(s=>s.id==='action')?.groups.flatMap(g=>g.items).filter(i=>i.hasMm||i.hasMeasure)||[]; }
 function wfFinding(id) { return workflow.findings[id] ||= {state:'uninspected',note:'',result:''}; }
@@ -58,6 +58,7 @@ function wfInspectionState(id) {
   if(linked.some(task=>task.status==='done'))return 'done';
   if(linked.length)return 'deferred';
   let entered=linked.length>0||present(f.note)||present(f.result)||f.sliderTouched||f.manualConfirmed;
+  if(id==='strings')entered ||= present(tuningData.stringPinMemo);
   if(id==='pitch')entered ||= present(tuningData.pitchBefore)||present(tuningData.preCondition);
   if(id==='eval.touch')entered ||= present(touchData.inspectionDW)||present(touchData.inspectionUW);
   if(id.startsWith('action.')){
@@ -202,7 +203,7 @@ function wfRenderInspectionOrReview(review) {
   const f=wfFinding('pedal');
   html+=`<section class="wf-section"><h3>${wfText('ペダル','Pedals')}</h3>${review&&f.note?`<p>${esc(f.note)}</p>`:''}${wfField(review?wfText('確認結果','Result'):wfText('点検時の状態','Initial condition'),wfInput(review?f.result:f.note,`data-finding="pedal" data-field="${review?'result':'note'}"`))}${review?wfLinksEditor('pedal'):wfDecision('pedal')+wfPlanControls('pedal')}</section>`;
   if(review) html+=`<section class="wf-section"><h3>${wfText('フィードバック','Feedback')}</h3>${['positive','negative'].map(k=>wfField(k==='positive'?wfText('肯定的コメント','Positive comments'):wfText('要望・改善点','Requests / improvements'),wfInput(evaluation[k],`data-feedback="${k}"`))).join('')}${wfSelect({'':wfText('未評価','Not rated'),none:wfText('コメントなし','No comment'),satisfied:wfText('満足','Satisfied'),'needs-improvement':wfText('要改善','Needs improvement')},evaluation.overall,'data-overall="true" aria-label="Overall rating"')}</section>`;
-  if(!review&&wfMaintenanceMode())html+=wfMaintenanceInspection();
+  if(!review&&wfMaintenanceMode())html+=`<section class="wf-section"><h3>${wfText('弦・ピン','Strings / pins')}</h3>${wfField(wfText('状態・コメント','Condition / comment'),wfInput(tuningData.stringPinMemo, 'data-tuning="stringPinMemo"'))}${wfDecision('strings')}${wfPlanControls('strings')}</section>`+wfMaintenanceInspection();
   return html;
 }
 function wfWeightText(phase) {
@@ -223,7 +224,7 @@ function wfTargetEditor(task) {
   return html;
 }
 function wfRenderTasks() {
-  return `<p class="wf-muted">${wfText('作業進捗','Work progress')} ${workflow.tasks.filter(t=>t.status==='done').length} / ${workflow.tasks.filter(t=>t.status!=='deferred').length}</p><div class="wf-work-options"><label><input type="checkbox" data-work-tightening ${workflow.showTightening?'checked':''}>${wfText('ネジ増し締め','Tightening screws')}</label><label><input type="checkbox" data-work-dk ${isDK?'checked':''}>Disklavier</label></div><div id="wf-checklist-mount"></div>
+  return `<p class="wf-muted">${wfText('作業進捗','Work progress')} ${workflow.tasks.filter(t=>t.status==='done').length} / ${workflow.tasks.filter(t=>t.status!=='deferred').length}</p><div class="wf-work-options" ${wfMaintenanceMode()?'hidden':''}><label><input type="checkbox" data-work-tightening ${workflow.showTightening?'checked':''}>${wfText('ネジ増し締め','Tightening screws')}</label><label><input type="checkbox" data-work-dk ${isDK?'checked':''}>Disklavier</label></div><div id="wf-checklist-mount"></div>
     ${!workflow.tasks.length&&!workflow.showTightening&&!isDK?`<p class="wf-muted">${wfText('作業予定はありません。点検で作業を選択するか、ここで追加できます。','No planned work. Select work during inspection or add it here.')}</p>`:''}
     <div class="wf-plan"><select id="wf-new-kind" aria-label="${wfText('作業の種類','Work type')}">${wfSelectableCatalog().map(c=>`<option value="${c.id}">${esc(c.label)}</option>`).join('')}</select><button type="button" data-plan="">${wfText('作業を追加','Add task')}</button></div>`;
 }
@@ -384,7 +385,7 @@ document.addEventListener('input',e=>{
   if(d.eval){evaluation[d.eval] ||= {before:3,after:3,memo:''};evaluation[d.eval][d.phase]=+el.value;el.parentElement.querySelector('output').textContent=el.value;}
   if(d.finding){const f=wfFinding(d.finding);f[d.field]=el.value;if(d.field==='result'&&d.finding.startsWith('eval.'))evaluation[d.finding.slice(5)].memo=el.value;}
   if(d.measure){const st=checklist.action[d.measure];if(d.zone==='single')st[d.phase]=el.value;else st.mm[d.zone][d.phase]=el.value;}
-  if(d.taskMemo){const task=workflow.tasks.find(t=>t.id===d.taskMemo);task.memo=el.value;if(task.kind.startsWith('action.'))checklist.action[task.kind.slice(7)].memo=el.value;}
+  if(d.taskMemo){const task=workflow.tasks.find(t=>t.id===d.taskMemo);task.memo=el.value;const entry=wfLegacyEntry(task.kind);if(entry&&checklist[entry.scene.id]?.[entry.item.id])checklist[entry.scene.id][entry.item.id].memo=el.value;}
   wfRefreshInspectionStates();wfSyncLegacy();wfChanged();
 });
 document.addEventListener('change',e=>{
@@ -426,8 +427,8 @@ document.querySelector('.wf-original-evaluation').addEventListener('input',event
 // Legacy controls keep their own listeners. Only synchronize linked task metadata here.
 document.getElementById('scene-panels').addEventListener('input',event=>{
   const wrapper=event.target.closest('.item-wrapper');
-  if(wrapper?.id.startsWith('iw-action-')&&event.target.matches('.item-memo')){
-    workflow.tasks.filter(task=>task.kind==='action.'+wrapper.id.slice(10)).forEach(task=>task.memo=event.target.value);
+  if(wrapper?.id.startsWith('iw-')&&event.target.matches('.item-memo')){
+    workflow.tasks.filter(task=>task.kind===wrapper.id.slice(3).replace('-','.')).forEach(task=>task.memo=event.target.value);
   }
   wfRefreshInspectionStates();
   if(workflowPhase!=='work')renderWorkflow();
@@ -439,7 +440,7 @@ document.getElementById('scene-panels').addEventListener('change',event=>{
   workflow.tasks.filter(task=>task.kind===kind).forEach(task=>task.status=event.target.checked?'done':'planned');
   wrapper.querySelectorAll('.wf-task-state').forEach(el=>el.textContent=event.target.checked?wfStates().done:wfStates().planned);
   wrapper.querySelectorAll('[data-task-status]').forEach(el=>el.value=event.target.checked?'done':'planned');
-  wfRefreshInspectionStates();markDirty();if(workflowPhase==='work')renderWorkflow();
+  wfRefreshInspectionStates();markDirty();if(workflowPhase==='work'){const p=document.querySelector('#wf-body > .wf-muted');if(p)p.textContent=wfText('作業進捗','Work progress')+' '+workflow.tasks.filter(t=>t.status==='done').length+' / '+workflow.tasks.filter(t=>t.status!=='deferred').length;}
 });
 document.getElementById('f-disklavier').addEventListener('change',()=>{renderWorkflow();});
 document.getElementById('f-work-type').addEventListener('change',()=>{renderWorkflow();});
