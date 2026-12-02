@@ -288,7 +288,7 @@ function wfFilterChecklist(card) {
   });
 }
 function wfTaskEditor(task,index) {
-  const hasChecklistMemo=task.kind.startsWith('action.')&&document.querySelector('#iw-action-'+task.kind.slice(7)+' .item-memo');
+  const entry=wfLegacyEntry(task.kind);const hasChecklistMemo=entry&&!task.kind.startsWith('voicing.')&&document.querySelector('#iw-'+entry.scene.id+'-'+entry.item.id+' .item-memo');
   return `<details class="wf-task-details"><summary>${wfText('対象・処置の詳細・関連評価','Target, treatment and related evaluations')}${wfTarget(task.target)?' · '+esc(wfTarget(task.target)):''}</summary>
     ${task.sources.includes('pitch')?`<p>${wfText('調律前','Before')}: ${esc(tuningData.pitchBefore||'—')} Hz / ${esc(tuningData.preCondition||'')}</p>`:''}
     ${wfTargetEditor(task)}${index?`<button type="button" data-copy-target="${task.id}">${wfText('直前の作業と同じ対象','Use previous target')}</button>`:''}
@@ -454,7 +454,7 @@ buildSummaryItems=function(rec){
   const keepLegacyTuning=rec.workflow.legacy && !rec.workflow.tasks.some(t=>t.kind==='tuning') && !rec.workflow.findings.pitch?.legacyNoWorkDecision;
   const filtered=items.filter(i=>(!i.id.startsWith('tuning.')||keepLegacyTuning)&&!taskKinds.has(i.id));
   completed.forEach(task=>{
-    const checklistItem=task.kind.startsWith('action.')?items.find(item=>item.id===task.kind):null;
+    const checklistItem=items.find(item=>item.id===task.kind);
     const text=checklistItem?[checklistItem.text,wfTarget(task.target)].filter(Boolean).join(' / '):wfTaskText(task);
     filtered.push({id:'task.'+task.id,label:wfTaskLabel(task),completed:true,included:true,text:text+(task.sources.length?' ['+task.sources.map(wfLabel).join(', ')+']':''),userEdited:false});
   });
