@@ -1885,7 +1885,7 @@ function renderRecordCard(rec, container) {
       ${tagsHtml}
       ${statusBadge(rec)}
     </div>
-    <div class="completion-badge"><div class="completion-pct">${pct}%</div><div class="completion-lbl">${t('pctDone')}</div></div>`;
+    <div class="completion-badge"><div class="completion-pct">${pct === null ? "—" : pct + "%"} </div><div class="completion-lbl">${t('pctDone')}</div></div>`;
   card.addEventListener('click', () => {
     detailOriginView = container.id === 'archived-records-list' ? 'archived' : 'list';
     showDetail(rec.id);
@@ -1922,15 +1922,26 @@ document.getElementById('json-import-input').addEventListener('change', e => {
   if (file) { importJSON(file); e.target.value = ''; }
 });
 
-function calcPct(rec) {
+function completionStats(rec) {
   const cl = rec.checklist;
-  if (!cl) return 0;
+  if (rec.workflow && !rec.workflow.legacy) {
+    const tasks = (rec.workflow.tasks || []).filter(task => task.status !== 'deferred');
+    let done = tasks.filter(task => task.status === 'done').length, total = tasks.length;
+    getScenesFor(rec.type || 'grand').forEach(scene => {
+      (scene.groups || []).forEach(group => {
+        if (!(group.isDkSection ? rec.disklavier : group.enLabel === 'Tightening Screws' && rec.workflow.showTightening)) return;
+        group.items.forEach(item => { total++; if (cl?.[scene.id]?.[item.id]?.checked) done++; });
+      });
+    });
+    return {done, total};
+  }
+  if (!cl) return {done:0,total:0};
   const firstVal = Object.values(cl)[0];
   // old array format
   if (Array.isArray(firstVal)) {
     let done = 0, total = 0;
     Object.values(cl).forEach(arr => arr.forEach(v => { total++; if (v) done++; }));
-    return total === 0 ? 0 : Math.round(done / total * 100);
+    return {done,total};
   }
   const scenes = getScenesFor(rec.type || 'grand');
   let done = 0, total = 0;
@@ -1943,7 +1954,12 @@ function calcPct(rec) {
       g.items.forEach(item => { total++; if (st[item.id]?.checked) done++; });
     });
   });
-  return total === 0 ? 0 : Math.round(done / total * 100);
+  return {done,total};
+}
+
+function calcPct(rec) {
+  const {done,total} = completionStats(rec);
+  return total ? Math.round(done / total * 100) : null;
 }
 
 /* =====================================================
@@ -2082,8 +2098,8 @@ function showDetail(id) {
       </div>
       ${infoRows.length ? `<div class="d-hero-grid">${infoRows.map(([l, v]) => `<div><div class="d-hgi-label">${l}</div><div class="d-hgi-value">${esc(v)}</div></div>`).join('')}</div>` : ''}
       <div class="d-hero-prog">
-        <div class="d-hero-prog-track"><div class="d-hero-prog-fill" style="width:${pct}%"></div></div>
-        <div class="d-hero-prog-pct">${pct}%<span class="d-hero-prog-done">${t('pctDone')}</span></div>
+        <div class="d-hero-prog-track"><div class="d-hero-prog-fill" style="width:${pct ?? 0}%"></div></div>
+        <div class="d-hero-prog-pct">${pct === null ? "—" : pct + "%"}<span class="d-hero-prog-done">${t('pctDone')}</span></div>
       </div>
     </div>
 
@@ -2739,7 +2755,7 @@ function exportCSV() {
     return [rec.date||'', PIANO_LABELS[rec.type]||rec.type||'', rec.maker||'', rec.model||'', rec.serial||'', rec.lastTuned||'',
       WORK_TYPE_LABELS[rec.workType]||rec.workType||'', rec.clientType||'', getArtists(rec).join('; '), rec.location||'', rec.staff||'',
       rec.disklavier ? '搭載' : '', td.pitchBefore||'', td.pitchAfter||'',
-      td.preCondition||'', td.postComment||'', td.stringPinMemo||'', calcPct(rec)+'', rec.savedAt||'',
+      td.preCondition||'', td.postComment||'', td.stringPinMemo||'', (calcPct(rec) ?? '')+'', rec.savedAt||'',
     ].map(v => '"' + String(v).replace(/"/g, '""') + '"');
   });
   const csv  = [hdrs.map(h => '"' + h + '"').join(','), ...rows.map(r => r.join(','))].join('\r\n');
@@ -2755,7 +2771,7 @@ function exportMD(rec) {
   const san = s => (s || '').trim().replace(/[\\/:*?"<>|]/g, '').replace(/\s+/g, '_');
 
   // --- Pass 1: pre-compute completion stats & climate ---
-  let totalDone = 0, totalAll = 0;
+  const {done: totalDone, total: totalAll} = completionStats(rec);
   let firstTemp = null, firstHumidity = null;
   getScenesFor(rec.type).forEach(scene => {
     if (scene.type === 'form') return;
@@ -2764,9 +2780,7 @@ function exportMD(rec) {
     scene.groups.forEach(g => {
       if (g.isDkSection && !rec.disklavier) return;
       g.items.forEach(item => {
-        totalAll++;
         const st = ss[item.id] || {};
-        if (st.checked) totalDone++;
         if (item.hasClimate && firstTemp === null && (st.temp || st.humidity)) {
           firstTemp     = st.temp     ? +st.temp     : null;
           firstHumidity = st.humidity ? +st.humidity : null;
