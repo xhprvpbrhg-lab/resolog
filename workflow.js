@@ -16,8 +16,9 @@ function wfCatalog() {
     {id:'investigate',label:wfText('追加点検','Further inspection')},
     {id:'other',label:wfText('その他の作業','Other work')}
   ];
-  const action = getScenes().find(s=>s.id==='action');
-  action?.groups.forEach(g=>g.items.forEach(i=>result.push({id:'action.'+i.id,label:iLabel(i)})));
+  getScenes().forEach(scene=>(scene.groups||[]).forEach(g=>g.items.forEach(i=>{
+    if(scene.id==='action'||(wfMaintenanceMode()&&wfMaintenanceEntries().some(e=>e.id===scene.id+'.'+i.id)))result.push({id:scene.id+'.'+i.id,label:iLabel(i)});
+  })));
   return result;
 }
 function wfSelectableCatalog() {
@@ -30,12 +31,12 @@ function wfSources() {
   return [{id:'pitch',label:wfText('ピッチ・調律状態','Pitch / tuning condition')},
     ...getEvalSliders().map(i=>({id:'eval.'+i.key,label:i.label,key:i.key})),
     {id:'unaCorda',label:'Una corda'}, {id:'pedal',label:wfText('ペダル','Pedals')},
-    ...wfMeasures().map(i=>({id:'action.'+i.id,label:iLabel(i)}))];
+    ...wfMeasures().map(i=>({id:'action.'+i.id,label:iLabel(i)})),...(wfMaintenanceMode()?wfMaintenanceEntries().map(e=>({id:e.id,label:iLabel(e.item)})):[])];
 }
 function wfMeasures() { return getScenes().find(s=>s.id==='action')?.groups.flatMap(g=>g.items).filter(i=>i.hasMm||i.hasMeasure)||[]; }
 function wfFinding(id) { return workflow.findings[id] ||= {state:'uninspected',note:'',result:''}; }
-function wfLabel(id) { return wfSources().find(s=>s.id===id)?.label || id; }
-function wfTaskLabel(task) { return wfCatalog().find(s=>s.id===task.kind)?.label || task.kind; }
+function wfLabel(id) { const e=wfLegacyEntry(id);return wfSources().find(s=>s.id===id)?.label || (e?iLabel(e.item):id); }
+function wfTaskLabel(task) { return wfCatalog().find(s=>s.id===task.kind)?.label || (wfLegacyEntry(task.kind)?iLabel(wfLegacyEntry(task.kind).item):task.kind); }
 function wfKey(n) { return ['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'][n%12]+(Math.floor(n/12)-1); }
 function wfTarget(target) {
   if (!target || target.mode==='unspecified') return '';
@@ -63,10 +64,12 @@ function wfInspectionState(id) {
     const st=checklist.action?.[id.slice(7)];
     entered ||= present(st?.memo)||present(st?.before)||Object.values(st?.mm||{}).some(zone=>present(zone.before));
   }
+  const entry=wfLegacyEntry(id);if(entry){const st=checklist[entry.scene.id]?.[entry.item.id];entered ||= !!st?.maintenanceConfirmed||!!st?.checked;}
   return entered?'unnecessary':'uninspected';
 }
 function wfRefreshInspectionStates() {
   wfSources().forEach(source=>{const finding=wfFinding(source.id);if(finding.state==='unnecessary'&&!finding.stateDerived){finding.manualConfirmed=true;finding.legacyNoWorkDecision=true;}finding.state=wfInspectionState(source.id);finding.stateDerived=true;});
+  const progress=document.getElementById('wf-maintenance-progress');if(progress){const ids=[...new Set(wfSources().map(s=>s.id))];progress.textContent=wfText('点検済み ','Inspected ')+ids.filter(id=>wfInspectionState(id)!=='uninspected').length+' / '+ids.length+' · '+wfText('作業予定 ','Planned ')+workflow.tasks.filter(t=>t.status==='planned').length;}
   document.querySelectorAll('[data-inspection-status]').forEach(el=>{
     const id=el.dataset.inspectionStatus,state=wfInspectionState(id);
     el.textContent=wfStates()[state];
@@ -199,6 +202,7 @@ function wfRenderInspectionOrReview(review) {
   const f=wfFinding('pedal');
   html+=`<section class="wf-section"><h3>${wfText('ペダル','Pedals')}</h3>${review&&f.note?`<p>${esc(f.note)}</p>`:''}${wfField(review?wfText('確認結果','Result'):wfText('点検時の状態','Initial condition'),wfInput(review?f.result:f.note,`data-finding="pedal" data-field="${review?'result':'note'}"`))}${review?wfLinksEditor('pedal'):wfDecision('pedal')+wfPlanControls('pedal')}</section>`;
   if(review) html+=`<section class="wf-section"><h3>${wfText('フィードバック','Feedback')}</h3>${['positive','negative'].map(k=>wfField(k==='positive'?wfText('肯定的コメント','Positive comments'):wfText('要望・改善点','Requests / improvements'),wfInput(evaluation[k],`data-feedback="${k}"`))).join('')}${wfSelect({'':wfText('未評価','Not rated'),none:wfText('コメントなし','No comment'),satisfied:wfText('満足','Satisfied'),'needs-improvement':wfText('要改善','Needs improvement')},evaluation.overall,'data-overall="true" aria-label="Overall rating"')}</section>`;
+  if(!review&&wfMaintenanceMode())html+=wfMaintenanceInspection();
   return html;
 }
 function wfWeightText(phase) {
@@ -219,7 +223,7 @@ function wfTargetEditor(task) {
   return html;
 }
 function wfRenderTasks() {
-  return `${wfMaintenanceMode()?'<p class="wf-muted">'+wfText('保守点検：全項目を確認。主チェックは作業実施、追加チェックは作業不要の確認です。','Maintenance: inspect every item. Main checkbox records work; the extra checkbox confirms no work needed.')+'</p>':''}<div class="wf-work-options"><label><input type="checkbox" data-work-tightening ${workflow.showTightening?'checked':''}>${wfText('ネジ増し締め','Tightening screws')}</label><label><input type="checkbox" data-work-dk ${isDK?'checked':''}>Disklavier</label></div><div id="wf-checklist-mount"></div>
+  return `<p class="wf-muted">${wfText('作業進捗','Work progress')} ${workflow.tasks.filter(t=>t.status==='done').length} / ${workflow.tasks.filter(t=>t.status!=='deferred').length}</p><div class="wf-work-options"><label><input type="checkbox" data-work-tightening ${workflow.showTightening?'checked':''}>${wfText('ネジ増し締め','Tightening screws')}</label><label><input type="checkbox" data-work-dk ${isDK?'checked':''}>Disklavier</label></div><div id="wf-checklist-mount"></div>
     ${!workflow.tasks.length&&!workflow.showTightening&&!isDK?`<p class="wf-muted">${wfText('作業予定はありません。点検で作業を選択するか、ここで追加できます。','No planned work. Select work during inspection or add it here.')}</p>`:''}
     <div class="wf-plan"><select id="wf-new-kind" aria-label="${wfText('作業の種類','Work type')}">${wfSelectableCatalog().map(c=>`<option value="${c.id}">${esc(c.label)}</option>`).join('')}</select><button type="button" data-plan="">${wfText('作業を追加','Add task')}</button></div>`;
 }
@@ -231,41 +235,23 @@ function wfRestoreChecklistLayout() {
   card.querySelectorAll('.wf-scene-heading').forEach(el=>el.remove());
 }
 function wfMaintenanceMode(){return currentWorkType==='maintenance';}
-const wfOriginalProgress=updateProgress;
-updateProgress=function(scene){
-  if(!wfMaintenanceMode())return wfOriginalProgress(scene);
-  let done=0,total=0;
-  scene.groups.forEach(g=>{if(g.isDkSection&&!isDK)return;g.items.forEach(i=>{total++;const st=checklist[scene.id]?.[i.id];if(st?.maintenanceConfirmed||getItemStatus(st,i)!=='untouched')done++;});});
-  const pf=document.getElementById('pf-'+scene.id),pt=document.getElementById('pt-'+scene.id);
-  if(pf)pf.style.width=(total?Math.round(done/total*100):0)+'%';
-  if(pt)pt.textContent=done+' / '+total;
-};
-const wfOriginalGroupCount=updateGroupCount;
-updateGroupCount=function(sid,gi,group){
-  if(!wfMaintenanceMode())return wfOriginalGroupCount(sid,gi,group);
-  const el=document.getElementById('gc-'+sid+'-'+gi);
-  if(el)el.textContent=group.items.filter(i=>{const st=checklist[sid]?.[i.id];return st?.maintenanceConfirmed||getItemStatus(st,i)!=='untouched';}).length+' / '+group.items.length;
-};
-function wfMaintenanceChecklist(card){
-  card.querySelectorAll('.wf-maintenance-confirm').forEach(el=>el.remove());
-  getScenes().forEach(scene=>{
-    if(scene.type==='form')return;
-    scene.groups.forEach((group,gi)=>{
-      group.items.forEach(item=>{
-        const wrapper=document.getElementById('iw-'+scene.id+'-'+item.id);
-        if(!wrapper)return;
-        const st=checklist[scene.id]?.[item.id];if(!st)return;
-        const label=document.createElement('label');label.className='wf-injected wf-maintenance-confirm wf-link-row';
-        const cb=document.createElement('input');cb.type='checkbox';cb.checked=!!st.maintenanceConfirmed;
-        label.append(cb,document.createTextNode(' '+wfText('確認済み・作業不要','Checked · no work needed')));
-        cb.addEventListener('change',()=>{st.maintenanceConfirmed=cb.checked;updateProgress(scene);updateGroupCount(scene.id,gi,group);markDirty();});
-        wrapper.appendChild(label);
-      });
-      updateGroupCount(scene.id,gi,group);
-    });
-    updateProgress(scene);
-  });
-  switchScene(getScenes().some(s=>s.id===wfWorkScene)?wfWorkScene:getScenes()[0].id);
+function wfMaintenanceEntries(){
+  return getScenes().flatMap(scene=>(scene.groups||[]).flatMap(group=>group.items.map(item=>({scene,group,item,id:scene.id+'.'+item.id}))))
+    .filter(({scene,group,item})=>(!group.isDkSection||isDK)&&!(scene.id==='inspection'&&['climate','touchSound','pedal'].includes(item.id))&&!(scene.id==='action'&&(item.hasMm||item.hasMeasure))&&!(scene.id==='final'&&item.id==='totalCheck')&&!(item.id==='legBolt'&&!/^CFX/i.test(document.getElementById('f-model').value.trim())));
+}
+function wfLegacyEntry(id){return getScenes().flatMap(scene=>(scene.groups||[]).flatMap(group=>group.items.map(item=>({scene,group,item,id:scene.id+'.'+item.id})))).find(e=>e.id===id);}
+function wfMaintenanceInspection(){
+  let html='<section class="wf-section"><h3>'+wfText('保守点検・追加チェック項目','Maintenance checklist')+'</h3><p class="wf-muted" id="wf-maintenance-progress"></p>';
+  let last='';
+  for(const {scene,group,item,id} of wfMaintenanceEntries()){
+    const heading=sName(scene)+(group.label?' / '+gLabel(group):'');
+    if(heading!==last){html+='<h4>'+esc(heading)+'</h4>';last=heading;}
+    const f=wfFinding(id),st=checklist[scene.id]?.[item.id];
+    html+='<div class="wf-observation"><strong>'+esc(iLabel(item))+'</strong>'+wfDecision(id)+
+      '<button type="button" class="wf-tag" data-maintenance-plan="'+id+'" aria-pressed="'+workflow.tasks.some(t=>t.kind===id&&t.status!=='deferred')+'">'+wfText('作業予定','Plan work')+'</button>'+
+      (item.hasMemo?wfField(wfText('点検メモ','Inspection note'),wfInput(f.note||'', 'data-finding="'+id+'" data-field="note"')):'')+'</div>';
+  }
+  return html+'</section>';
 }
 function wfFilterChecklist(card) {
   const scheduled=new Set(workflow.tasks.map(task=>task.kind));
@@ -275,14 +261,14 @@ function wfFilterChecklist(card) {
     const panel=document.getElementById('panel-'+scene.id);if(!panel)return;
     if(scene.id==='tuning'){hide(panel,!scheduled.has('tuning'));return;}
     if(scene.id==='voicing'){
-      hide(panel,!workflow.tasks.some(task=>!task.kind.startsWith('action.')&&task.kind!=='tuning'));
+      hide(panel,!workflow.tasks.some(task=>!wfLegacyEntry(task.kind)&&task.kind!=='tuning'||task.kind.startsWith('voicing.')));
       const legacy=panel.querySelector('.wf-legacy-voicing');if(legacy)hide(legacy,true);
       return;
     }
     let hasVisibleGroup=false;
     scene.groups.forEach((group,index)=>{
       const section=panel.querySelector(`.group-section[data-gi="${index}"]`);if(!section)return;
-      const extra=group.isDkSection?isDK:group.enLabel==='Tightening Screws'&&!!workflow.showTightening;
+      const extra=!wfMaintenanceMode()&&(group.isDkSection?isDK:group.enLabel==='Tightening Screws'&&!!workflow.showTightening);
       let visible=false;
       group.items.forEach(item=>{
         const wrapper=document.getElementById('iw-'+scene.id+'-'+item.id);if(!wrapper)return;
@@ -326,7 +312,7 @@ function wfMountChecklist() {
   if(!legacy){legacy=document.createElement('details');legacy.className='wf-legacy-voicing';legacy.innerHTML=`<summary>${wfText('以前の目的別整音記録','Legacy purpose-based voicing records')}</summary>`;while(voicing.firstChild)legacy.appendChild(voicing.firstChild);voicing.appendChild(legacy);}
   legacy.hidden=!Object.values(checklist.voicing||{}).some(st=>st.checked||st.memo);
   const operations=document.createElement('div');operations.className='wf-injected';
-  const standalone=workflow.tasks.filter(task=>!task.kind.startsWith('action.')&&task.kind!=='tuning');
+  const standalone=workflow.tasks.filter(task=>(!wfLegacyEntry(task.kind)||task.kind.startsWith('voicing.'))&&task.kind!=='tuning');
   operations.innerHTML=standalone.map(task=>wfTaskRow(task,workflow.tasks.indexOf(task))).join('');
   voicing.prepend(operations);
   const tuning=document.getElementById('panel-tuning');
@@ -334,18 +320,19 @@ function wfMountChecklist() {
   const tuningTasks=workflow.tasks.filter(task=>task.kind==='tuning');
   tuningRows.innerHTML=tuningTasks.length?tuningTasks.map(task=>wfTaskRow(task,workflow.tasks.indexOf(task))).join(''):'';
   tuning.prepend(tuningRows);
-  workflow.tasks.filter(task=>task.kind.startsWith('action.')).forEach(task=>{
-    const wrapper=document.getElementById('iw-action-'+task.kind.slice(7));if(!wrapper)return;
+  workflow.tasks.filter(task=>wfLegacyEntry(task.kind)&&!task.kind.startsWith('voicing.')).forEach(task=>{
+    const entry=wfLegacyEntry(task.kind),st=checklist[entry.scene.id]?.[entry.item.id];if(!st)return;
+    const wrapper=document.getElementById('iw-'+entry.scene.id+'-'+entry.item.id);if(!wrapper)return;
     wrapper.classList.add('wf-planned-item');
     const cb=wrapper.querySelector('.checklist-item input[type=checkbox]');
     const done=workflow.tasks.some(t=>t.kind===task.kind&&t.status==='done');
-    if(done){checklist.action[task.kind.slice(7)].checked=true;cb.checked=true;cb.closest('.checklist-item').classList.add('checked');}
+    if(done){st.checked=true;cb.checked=true;cb.closest('.checklist-item').classList.add('checked');}
     const memo=wrapper.querySelector('.item-memo');
-    if(memo&&task.memo&&!memo.value){memo.value=task.memo;checklist.action[task.kind.slice(7)].memo=task.memo;}
+    if(memo&&task.memo&&!memo.value){memo.value=task.memo;st.memo=task.memo;}
     const extra=document.createElement('div');extra.className='wf-injected';extra.dataset.task=task.id;extra.innerHTML=`<small class="wf-task-state">${wfStates()[task.status]}</small>${wfTaskEditor(task,workflow.tasks.indexOf(task))}`;wrapper.appendChild(extra);
   });
   updateDkVisibility();
-  if(wfMaintenanceMode()){legacy.hidden=false;legacy.open=true;wfMaintenanceChecklist(card);}else wfFilterChecklist(card);
+  wfFilterChecklist(card);
 }
 function wfMeasureText(st,item) {
   if(!st)return '';
@@ -373,7 +360,7 @@ function renderWorkflow() {
   opened.forEach(id=>root.querySelector(`[data-task="${id}"] details`)?.setAttribute('open',''));
   const dk=document.querySelector('#panel-final .dk-section')||document.querySelector('#wf-dk-mount .dk-section');
   if(dk&&workflowPhase==='review'&&isDK){const mount=document.createElement('section');mount.id='wf-dk-mount';mount.className='wf-section';root.querySelector('#wf-body').appendChild(mount);mount.appendChild(dk);updateDkVisibility();}
-  wfRefreshPreviousValues();
+  wfRefreshPreviousValues();wfRefreshInspectionStates();
 }
 const wfRootInit=initChecklist;
 initChecklist=function(){wfRootInit();tuningData.pitchBefore='';tuningData.pitchAfter='';workflow=emptyWorkflow();workflowPhase='inspection';wfWorkScene='action';};
@@ -407,12 +394,12 @@ document.addEventListener('change',e=>{
   if('workTightening'in d){workflow.showTightening=el.checked;wfChanged();renderWorkflow();return;}
   if('workDk'in d){const original=document.getElementById('f-disklavier');original.checked=el.checked;original.dispatchEvent(new Event('change',{bubbles:true}));wfChanged();return;}
   if(d.otherSource!==undefined&&el.value){wfAddTask(el.value,d.otherSource);wfChanged();renderWorkflow();return;}
-  if(d.taskComplete){const task=workflow.tasks.find(t=>t.id===d.taskComplete);task.status=el.checked?'done':'planned';if(task.kind.startsWith('action.'))checklist.action[task.kind.slice(7)].checked=el.checked;}
+  if(d.taskComplete){const task=workflow.tasks.find(t=>t.id===d.taskComplete);task.status=el.checked?'done':'planned';const entry=wfLegacyEntry(task.kind);if(entry){const st=checklist[entry.scene.id]?.[entry.item.id];if(st)st.checked=el.checked;}if(task.kind.startsWith('action.'))checklist.action[task.kind.slice(7)].checked=el.checked;}
   if(d.startKind){wfAddTask(d.startKind).status='done';wfChanged();renderWorkflow();return;}
   if(d.confirmInspection)wfFinding(d.confirmInspection).manualConfirmed=el.checked;
   if(d.overall)evaluation.overall=el.value;
   if(d.decision)wfFinding(d.decision).state=el.value;
-  if(d.taskStatus){const task=workflow.tasks.find(t=>t.id===d.taskStatus);task.status=el.value;if(task.kind.startsWith('action.')){const st=checklist.action?.[task.kind.slice(7)];if(st)st.checked=el.value==='done';restoreChecklistUI();const cb=document.querySelector('#iw-action-'+task.kind.slice(7)+' input[type=checkbox]');if(cb){cb.checked=st?.checked||false;cb.closest('.checklist-item').classList.toggle('checked',cb.checked);}}}
+  if(d.taskStatus){const task=workflow.tasks.find(t=>t.id===d.taskStatus);task.status=el.value;const entry=wfLegacyEntry(task.kind);if(entry){const st=checklist[entry.scene.id]?.[entry.item.id];if(st)st.checked=el.value==='done';}if(task.kind.startsWith('action.')){const st=checklist.action?.[task.kind.slice(7)];if(st)st.checked=el.value==='done';restoreChecklistUI();const cb=document.querySelector('#iw-action-'+task.kind.slice(7)+' input[type=checkbox]');if(cb){cb.checked=st?.checked||false;cb.closest('.checklist-item').classList.toggle('checked',cb.checked);}}}
   if(d.targetMode)workflow.tasks.find(t=>t.id===d.targetMode).target={mode:el.value,keys:[],zones:[]};
   if(d.zoneTask){const target=workflow.tasks.find(t=>t.id===d.zoneTask).target;target.zones=el.checked?[...new Set([...target.zones,el.value])]:target.zones.filter(z=>z!==el.value);}
   if(d.taskLink){const task=workflow.tasks.find(t=>t.id===d.taskLink);task.sources=el.checked?[...new Set([...task.sources,d.source])]:task.sources.filter(id=>id!==d.source);}
@@ -424,7 +411,8 @@ document.addEventListener('click',e=>{
   if(d.wfDk){switchScene('final');document.querySelector('#panel-final .dk-section')?.scrollIntoView?.({block:'nearest'});return;}
   if(d.wfPhase){workflowPhase=d.wfPhase;renderWorkflow();if('wfFooter'in d){const root=document.getElementById('workflow-card');const heading=root.querySelector('.card-title');heading.tabIndex=-1;heading.focus({preventScroll:true});root.scrollIntoView?.({block:'start',behavior:'smooth'});}return;}
   if(!el.closest('#workflow-card'))return;
-  if(d.quickKind){const linked=workflow.tasks.find(task=>task.kind===d.quickKind&&task.sources.includes(d.quickSource));if(linked){linked.sources=linked.sources.filter(id=>id!==d.quickSource);if(!linked.sources.length&&linked.status==='planned'&&!linked.memo&&linked.target.mode==='unspecified')workflow.tasks=workflow.tasks.filter(task=>task!==linked);}else wfAddTask(d.quickKind,d.quickSource);}
+  if(d.maintenancePlan){const task=workflow.tasks.find(t=>t.kind===d.maintenancePlan&&t.status==='planned');if(task)workflow.tasks=workflow.tasks.filter(t=>t!==task);else if(!workflow.tasks.some(t=>t.kind===d.maintenancePlan&&t.status==='done'))wfAddTask(d.maintenancePlan,d.maintenancePlan);}
+  else if(d.quickKind){const linked=workflow.tasks.find(task=>task.kind===d.quickKind&&task.sources.includes(d.quickSource));if(linked){linked.sources=linked.sources.filter(id=>id!==d.quickSource);if(!linked.sources.length&&linked.status==='planned'&&!linked.memo&&linked.target.mode==='unspecified')workflow.tasks=workflow.tasks.filter(task=>task!==linked);}else wfAddTask(d.quickKind,d.quickSource);}
   else if(d.directLink){const task=workflow.tasks.find(task=>task.id===d.directLink);if(task&&!task.sources.includes(d.source))task.sources.push(d.source);wfFinding(d.source).state='needed';}
   else if('plan'in d){const source=d.plan;const kind=source?document.querySelector(`[data-kind="${source}"]`).value:document.getElementById('wf-new-kind').value;workflow.tasks.push({id:crypto.randomUUID(),kind,status:'planned',sources:source?[source]:[],target:{mode:'unspecified',keys:[],zones:[]},memo:''});if(source)wfFinding(source).state='needed';}
   else if(d.link){const task=workflow.tasks.find(t=>t.id===document.querySelector(`[data-existing="${d.link}"]`).value);if(task&&!task.sources.includes(d.link))task.sources.push(d.link);wfFinding(d.link).state='needed';}
@@ -446,16 +434,16 @@ document.getElementById('scene-panels').addEventListener('input',event=>{
 });
 document.getElementById('scene-panels').addEventListener('change',event=>{
   const wrapper=event.target.closest('.item-wrapper');
-  if(!wrapper?.id.startsWith('iw-action-')||!event.target.matches('.checklist-item input[type=checkbox]'))return;
-  const kind='action.'+wrapper.id.slice(10);
+  if(!wrapper?.id.startsWith('iw-')||!event.target.matches('.checklist-item input[type=checkbox]'))return;
+  const kind=wrapper.id.slice(3).replace('-','.');
   workflow.tasks.filter(task=>task.kind===kind).forEach(task=>task.status=event.target.checked?'done':'planned');
   wrapper.querySelectorAll('.wf-task-state').forEach(el=>el.textContent=event.target.checked?wfStates().done:wfStates().planned);
   wrapper.querySelectorAll('[data-task-status]').forEach(el=>el.value=event.target.checked?'done':'planned');
-  wfRefreshInspectionStates();markDirty();
+  wfRefreshInspectionStates();markDirty();if(workflowPhase==='work')renderWorkflow();
 });
 document.getElementById('f-disklavier').addEventListener('change',()=>{renderWorkflow();});
 document.getElementById('f-work-type').addEventListener('change',()=>{renderWorkflow();});
-document.getElementById('scene-panels').addEventListener('input',()=>{if(wfMaintenanceMode())getScenes().filter(s=>s.type!=='form').forEach(s=>{updateProgress(s);s.groups.forEach((g,i)=>updateGroupCount(s.id,i,g));});});
+
 
 const wfSummary=buildSummaryItems;
 buildSummaryItems=function(rec){
