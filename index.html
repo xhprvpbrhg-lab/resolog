@@ -938,6 +938,7 @@ const SCENES_GP = [
         { id: 'upperBar',     label: '上口棒・反り止め桟',           enLabel: 'Lock Rail / Anti-Warp Rail',  tags: ['maintenance'] },
         { id: 'lidStick',     label: '屋根突き上げ棒',               enLabel: 'Lid Prop',                    tags: ['maintenance'] },
         { id: 'longHinge',    label: 'ロングヒンジ',                 enLabel: 'Long Hinge',                  tags: ['maintenance'] },
+        { id: 'soundBell', label: 'サウンドベル', enLabel: 'Sound Bell', hasMemo: true, hasTorque: true, tags: ['maintenance'] },
         { id: 'roofHinge',    label: '屋根角ヒンジ',                 enLabel: 'Side Hinge',                  tags: ['maintenance'] },
         { id: 'pedalBoxBolt', label: 'ペダル箱ボルトナット',         enLabel: 'Pedal Lyre Bolt / Nut',       tags: ['maintenance'] },
         { id: 'pedalLever',   label: 'ペダルレバー',                 enLabel: 'Pedal Lever',                 tags: ['maintenance'] },
@@ -960,6 +961,7 @@ const SCENES_GP = [
         { id: 'actionSpread',  label: 'アクションスプレッド112.5mm',                                       enLabel: 'Action Spread 112.5mm',                        tags: ['maintenance'] },
         { id: 'keyboardFrame', label: '鍵盤筬・筬裏付け木',                                                enLabel: 'Key Frame & Rail Block',                       tags: ['maintenance'] },
         { id: 'damperFlange',  label: 'ダンパーレバーフレンジ',                                            enLabel: 'Damper Lever Flange',                          tags: ['maintenance'] },
+        { id: 'damperGuideRail', label: 'ダンパーガイドレール', enLabel: 'Damper Guide Rail', tags: ['maintenance'] },
         { id: 'liftingRail',   label: 'ダンパーリフティングレール・ストップレール・ソステヌートブラケット', enLabel: 'Damper Lifting / Stop Rail & Sostenuto Brk',   tags: ['maintenance'] },
         { id: 'oobane',        label: 'オオバネ・鍵盤ストップ木・レッグナット',                            enLabel: 'Back Rail / Key Stop / Leg Nut',               tags: ['maintenance'] },
       ]},
@@ -1356,7 +1358,7 @@ function buildChecklistPanel(panel, scene) {
       }
       if (item.hasMemo) {
         const memo = document.createElement('input');
-        memo.type = 'text'; memo.className = 'item-memo'; memo.placeholder = t('phItemMemo');
+        memo.type = item.hasTorque ? 'number' : 'text'; memo.className = 'item-memo'; memo.placeholder = item.hasTorque ? 'Torque (N·m)' : t('phItemMemo'); if(item.hasTorque){memo.step='any';memo.inputMode='decimal';memo.setAttribute('aria-label','Torque (N·m)');}
         memo.addEventListener('input', e => { if (checklist[scene.id]?.[item.id]) checklist[scene.id][item.id].memo = e.target.value; refreshItemWrapper(scene.id, item); });
         wrapper.appendChild(memo);
       }
@@ -2028,7 +2030,7 @@ function showDetail(id) {
           if (st.humidity) parts.push(st.humidity + '%');
           extra += `<div class="detail-climate">${parts.join(' / ')}</div>`;
         }
-        if (item.hasMemo && st.memo) extra += `<div class="detail-memo">${esc(st.memo)}</div>`;
+        if (item.hasMemo && st.memo) extra += `<div class="detail-memo">${esc(st.memo)}${item.hasTorque?' N·m':''}</div>`;
         if (item.hasMeasure && (st.before || st.after)) {
           extra += `<div class="measure-detail">${t('tunePre')} ${st.before || '—'}mm → ${t('tunePost')} ${st.after || '—'}mm</div>`;
           if (st.memo) extra += `<div class="detail-memo">${esc(st.memo)}</div>`;
@@ -2322,9 +2324,9 @@ function buildSummaryItems(rec) {
             return (b || a) ? zl[z] + ' ' + (b||'—') + '→' + (a||'—') + 'mm' : null;
           }).filter(Boolean);
           if (parts.length) defaultText += '（' + parts.join(' / ') + '）';
-          if (st.memo) defaultText += ' (' + st.memo + ')';
+          if (st.memo) defaultText += ' (' + st.memo + (item.hasTorque?' N·m':'') + ')';
         } else if ((item.hasMemo || item.hasMeasure) && st.memo) {
-          defaultText += ' (' + st.memo + ')';
+          defaultText += ' (' + st.memo + (item.hasTorque?' N·m':'') + ')';
         } else if (item.hasClimate && (st.temp || st.humidity)) {
           const parts = [st.temp && st.temp + '℃', st.humidity && st.humidity + '%'].filter(Boolean);
           defaultText += ' (' + parts.join(' / ') + ')';
@@ -2860,7 +2862,7 @@ function exportMD(rec) {
               return (b || a) ? zoneLabels[z] + ' ' + (b||'—') + '→' + (a||'—') + 'mm' : null;
             }).filter(Boolean);
             md += '- ' + iLabel(item) + (parts.length ? '（' + parts.join(' / ') + '）' : '') + '\n';
-            if (st.memo) md += '  - ' + st.memo + '\n';
+            if (st.memo) md += '  - ' + st.memo + (item.hasTorque?' N·m':'') + '\n';
           } else {
             md += '- ' + iLabel(item) + '\n';
             if ((item.hasMemo || item.hasMeasure) && st.memo) md += '  - ' + st.memo + '\n';
