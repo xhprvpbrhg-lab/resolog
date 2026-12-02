@@ -2892,7 +2892,13 @@ function exportMD(rec) {
   dlBlob(new Blob([md], { type: 'text/markdown;charset=utf-8;' }), fname);
   toast(t('toastMd'));
   const stored = records.find(r => r.id === rec.id);
-  if (stored) { stored.status = 'archived'; stored.markdown_exported = true; stored.edited_after_export = false; save(); updateNavCount(); }
+  if (stored) {
+    stored.status = 'archived';
+    stored.markdown_exported = true;
+    stored.edited_after_export = false;
+    save();
+    showView('list');
+  }
 }
 
 function dlBlob(blob, name) {
